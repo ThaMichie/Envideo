@@ -176,6 +176,8 @@ int envideo_map_cache_op(EnvideoMap *map, size_t offset, size_t len, EnvideoCach
 size_t   envideo_map_get_size    (EnvideoMap *map);
 uint32_t envideo_map_get_handle  (EnvideoMap *map);
 void    *envideo_map_get_cpu_addr(EnvideoMap *map);
+/* dma-buf of the map, owned by the map (dup() it to keep it), or -1 if there is none */
+int      envideo_map_get_fd      (EnvideoMap *map);
 uint64_t envideo_map_get_gpu_addr(EnvideoMap *map);
 
 int envideo_channel_create(EnvideoDevice *device, EnvideoChannel **channel, EnvideoEngine engine);

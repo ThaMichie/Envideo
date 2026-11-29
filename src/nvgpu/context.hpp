@@ -44,6 +44,9 @@ class Map final: public envid::Map {
         virtual int pin(envid::Channel *channel)                                   override;
         virtual int cache_op(std::size_t offset, std::size_t len,
                              EnvideoCacheFlags flags)                              override;
+        virtual int get_dmabuf_fd() const                                          override {
+            return (this->fd > 0) ? this->fd : -1;
+        }
 
     private:
         int get_fd();

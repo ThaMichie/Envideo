@@ -278,6 +278,10 @@ std::uint32_t envideo_map_get_handle(EnvideoMap *map) {
     return map ? map->handle : 0;
 }
 
+int envideo_map_get_fd(EnvideoMap *map) {
+    return map ? map->get_dmabuf_fd() : -1;
+}
+
 void *envideo_map_get_cpu_addr(EnvideoMap *map) {
     return map ? map->cpu_addr : 0;
 }

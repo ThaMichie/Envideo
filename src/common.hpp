@@ -135,6 +135,7 @@ class Map {
         virtual int pin(envid::Channel *channel)                                   = 0;
         virtual int cache_op(std::size_t offset, std::size_t len,
                              EnvideoCacheFlags flags)                              = 0;
+        virtual int get_dmabuf_fd() const { return -1; }
 
     public:
         std::uint64_t find_pin(Channel *channel) const {

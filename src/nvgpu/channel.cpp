@@ -172,6 +172,10 @@ int Channel::initialize() {
         this->type = Type::Gpfifo;
 
 #if defined(__linux__)
+        // The copy engine belongs to the GPU, which nvgpu doesn't drive on mainline
+        if (!d.has_nvgpu)
+            return ENVIDEO_RC_SYSTEM(ENOTSUP);
+
         ENVID_CHECK(d.open_gpu_channel(*this));
         ENVID_CHECK(this->set_nvmap_fd(d));
         ENVID_CHECK(d.bind_channel_as(*this));
@@ -339,6 +343,11 @@ int Channel::get_clock_rate(std::uint32_t &clock) {
         return ENVIDEO_RC_SYSTEM(EINVAL);
 
 #if defined(__linux__)
+    // With tegra-drm, engine clocks are the kernel's business (devfreq)
+    auto &d = *reinterpret_cast<Device *>(this->device);
+    if (d.has_tegra_drm)
+        return ENVIDEO_RC_SYSTEM(ENOTSUP);
+
     auto args = nvhost_clk_rate_args{
         .moduleid = this->module_id,
     };

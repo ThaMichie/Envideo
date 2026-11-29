@@ -124,6 +124,11 @@ class Device: public envid::Device {
         int drm_fd_to_handle(int fd, std::uint32_t &gem);
         int drm_close_gem(std::uint32_t gem);
 
+        // Mainline Linux (tegra-drm without nvgpu/nvmap): buffers are TegraDRM GEM objects
+        int drm_gem_create(std::size_t size, std::uint32_t &gem);
+        int drm_gem_mmap_offset(std::uint32_t gem, std::uint64_t &offset);
+        int drm_gem_export(std::uint32_t gem, int &fd);
+
     private:
         int get_characteristics(nvgpu_gpu_characteristics &characteristics) const;
         int alloc_as(std::uint32_t big_page_size);
@@ -134,6 +139,11 @@ class Device: public envid::Device {
 
     public:
         bool has_tegra_drm = false;
+
+        // False on mainline Linux: no /dev/nvmap and no nvgpu GPU driver (the GPU belongs
+        // to nouveau). Multimedia engines then run through tegra-drm alone, and the
+        // copy engine is unavailable.
+        bool has_nvgpu = true;
 
         int chip_id       = 0;
         int nvhost_fd     = 0,

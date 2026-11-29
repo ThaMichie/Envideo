@@ -180,9 +180,9 @@ NvjpgVersion get_nvjpg_version(int chip_id) {
 int open_drm_node(int &fd) {
 #ifdef CONFIG_TEGRA_DRM
     auto *dir = ::opendir("/dev/dri");
-    ENVID_SCOPEGUARD([dir] { ::closedir(dir); });
     if (!dir)
         return ENVIDEO_RC_SYSTEM(errno);
+    ENVID_SCOPEGUARD([dir] { ::closedir(dir); });
 
     while (auto *ent = ::readdir(dir)) {
         if (ent->d_type != DT_CHR || !std::string_view(ent->d_name).starts_with("renderD"))
@@ -477,12 +477,65 @@ int Device::drm_close_gem(std::uint32_t gem) {
     return 0;
 }
 
+int Device::drm_gem_create(std::size_t size, std::uint32_t &gem) {
+#ifdef CONFIG_TEGRA_DRM
+    auto args = drm_tegra_gem_create{
+        .size = size,
+    };
+    ENVID_CHECK_ERRNO(::ioctl(this->nvhost_fd, DRM_IOCTL_TEGRA_GEM_CREATE, &args));
+
+    gem = args.handle;
+    return 0;
+#else
+    return ENVIDEO_RC_SYSTEM(ENOSYS);
+#endif
+}
+
+int Device::drm_gem_mmap_offset(std::uint32_t gem, std::uint64_t &offset) {
+#ifdef CONFIG_TEGRA_DRM
+    auto args = drm_tegra_gem_mmap{
+        .handle = gem,
+    };
+    ENVID_CHECK_ERRNO(::ioctl(this->nvhost_fd, DRM_IOCTL_TEGRA_GEM_MMAP, &args));
+
+    offset = args.offset;
+    return 0;
+#else
+    return ENVIDEO_RC_SYSTEM(ENOSYS);
+#endif
+}
+
+int Device::drm_gem_export(std::uint32_t gem, int &fd) {
+#ifdef CONFIG_TEGRA_DRM
+    auto args = drm_prime_handle{
+        .handle = gem,
+        .flags  = DRM_CLOEXEC | DRM_RDWR,
+    };
+    ENVID_CHECK_ERRNO(::ioctl(this->nvhost_fd, DRM_IOCTL_PRIME_HANDLE_TO_FD, &args));
+
+    fd = args.fd;
+    return 0;
+#else
+    return ENVIDEO_RC_SYSTEM(ENOSYS);
+#endif
+}
+
 bool Device::probe() {
 #if defined(__linux__)
     struct stat st;
 
-    if (auto rc = ::stat("/dev/nvmap", &st); rc)
+    if (auto rc = ::stat("/dev/nvmap", &st); rc) {
+#ifdef CONFIG_TEGRA_DRM
+        // Mainline Linux: no nvmap, the multimedia engines are reached through tegra-drm
+        int fd;
+        if (open_drm_node(fd))
+            return false;
+        ::close(fd);
+        return true;
+#else
         return false;
+#endif
+    }
 
     if (auto rc = ::stat("/dev/nvhost-ctrl", &st) && ::stat("/dev/dri", &st); rc)
         return false;
@@ -534,6 +587,16 @@ int Device::initialize() {
     this->tegra_layout = true;
 
 #if defined (__linux__)
+    struct stat st;
+    if (::stat("/dev/nvmap", &st)) {
+        // Mainline Linux: no nvmap and no nvgpu (the GPU is driven by nouveau). Buffers
+        // are TegraDRM GEM objects and only the multimedia engines are available.
+        ENVID_CHECK(open_drm_node(this->nvhost_fd));
+        this->has_tegra_drm = true;
+        this->has_nvgpu     = false;
+        return 0;
+    }
+
     ENVID_CHECK_ERRNO(this->nvmap_fd      = ::open("/dev/nvmap",           O_RDWR | O_SYNC | O_CLOEXEC));
     ENVID_CHECK_ERRNO(this->nvhost_gpu_fd = ::open("/dev/nvhost-ctrl-gpu", O_RDWR | O_SYNC | O_CLOEXEC));
 
@@ -574,8 +637,10 @@ int Device::initialize() {
 }
 
 int Device::finalize() {
-    this->close_tsg();
-    this->free_as();
+    if (this->has_nvgpu) {
+        this->close_tsg();
+        this->free_as();
+    }
 
 #if defined(__linux__)
     if (this->nvhost_gpu_fd > 0) ::close(this->nvhost_gpu_fd);
@@ -667,6 +732,9 @@ int Map::get_fd() {
 #if defined(__linux__)
     auto &d = *reinterpret_cast<Device *>(this->device);
 
+    if (!d.has_nvgpu)
+        return d.drm_gem_export(this->gem, this->fd);
+
     auto args = nvmap_create_handle{
         .handle = this->handle,
     };
@@ -680,6 +748,22 @@ int Map::get_fd() {
 
 int Map::map_cpu() {
 #if defined(__linux__)
+    auto &d = *reinterpret_cast<Device *>(this->device);
+
+    if (!d.has_nvgpu) {
+        // TegraDRM GEM objects are mapped write-combined through the DRM node
+        std::uint64_t offset = 0;
+        ENVID_CHECK(d.drm_gem_mmap_offset(this->gem, offset));
+
+        auto addr = ::mmap(nullptr, this->size, PROT_READ | PROT_WRITE, MAP_SHARED,
+                           d.nvhost_fd, static_cast<off_t>(offset));
+        if (addr == MAP_FAILED)
+            return ENVIDEO_RC_SYSTEM(errno);
+
+        this->cpu_addr = addr;
+        return 0;
+    }
+
     auto addr = ::mmap(nullptr, this->size, PROT_READ | PROT_WRITE, MAP_SHARED, this->fd, 0);
     if (addr == MAP_FAILED)
         return ENVIDEO_RC_SYSTEM(errno);
@@ -694,6 +778,11 @@ int Map::map_cpu() {
 
 int Map::map_gpu(int flags) {
     auto &d = *reinterpret_cast<Device *>(this->device);
+
+    // No GPU address space without nvgpu; the multimedia engines get their
+    // addresses from tegra-drm when the map is pinned to a channel
+    if (!d.has_nvgpu)
+        return 0;
 
     bool is_gpu_cached = ENVIDEO_MAP_GET_GPU_FLAGS(this->flags) == EnvideoMap_GpuCacheable;
     ENVID_CHECK(d.map_buffer(*this, this->gpu_addr_pitch, flags, is_gpu_cached, true));
@@ -736,6 +825,29 @@ int Map::initialize(size_t size, size_t align) {
     auto &d = *reinterpret_cast<Device *>(this->device);
 
 #if defined(__linux__)
+    if (!d.has_nvgpu) {
+        // TegraDRM GEM objects are page-aligned, and the engines see them through the
+        // IOMMU mapping tegra-drm creates (page-aligned too) when the map is pinned to
+        // a channel: enough for every alignment envideo asks for (ENVIDEO_MAP_ALIGN)
+        if (align > static_cast<std::size_t>(::sysconf(_SC_PAGESIZE)))
+            return ENVIDEO_RC_SYSTEM(EINVAL);
+
+        ENVID_CHECK(d.drm_gem_create(size, this->gem));
+        this->size = size;
+
+        auto guard = util::ScopeGuard([this] { this->finalize(); });
+
+        ENVID_CHECK(this->get_fd());
+
+        if (ENVIDEO_MAP_GET_CPU_FLAGS(flags) != EnvideoMap_CpuUnmapped)
+            ENVID_CHECK(this->map_cpu());
+
+        this->cache_op_addr = this->cpu_addr;
+
+        guard.cancel();
+        return 0;
+    }
+
     auto create_args = nvmap_create_handle{
         .size = static_cast<std::uint32_t>(size),
     };
@@ -803,6 +915,10 @@ int Map::initialize(void *address, std::size_t size, std::size_t align) {
     auto &d = *reinterpret_cast<Device *>(this->device);
 
 #if defined(__linux__)
+    // tegra-drm can't wrap user memory in a GEM object (no userptr)
+    if (!d.has_nvgpu)
+        return ENVIDEO_RC_SYSTEM(ENOTSUP);
+
     auto map_flags = get_map_flags(this->flags);
     if (map_flags == UINT32_MAX)
         return ENVIDEO_RC_SYSTEM(EINVAL);
@@ -951,6 +1067,10 @@ int Map::pin(envid::Channel *channel) {
 int Map::cache_op(std::size_t offset, std::size_t len, EnvideoCacheFlags flags) {
 #if defined(__linux__)
     auto &d = *reinterpret_cast<Device *>(this->device);
+
+    // TegraDRM GEM objects are mapped write-combined: nothing to clean or invalidate
+    if (!d.has_nvgpu)
+        return 0;
 
     auto op = get_cache_op(flags);
     if (flags < 0)

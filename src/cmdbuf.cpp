@@ -18,6 +18,9 @@
  */
 
 #include <errno.h>
+#include <fstream>
+#include <iterator>
+#include <string>
 
 #include <nvmisc.h>
 
@@ -56,6 +59,26 @@ constexpr inline std::uint32_t reloc_type_to_host1x(EnvideoRelocType type) {
             return UINT32_C(-1);
     }
 }
+
+#ifdef CONFIG_TEGRA_DRM
+/*
+ * Tegra194 and later chips select the sector layout of block-linear surfaces with bit 39 of
+ * the IOVA, which tegra-drm sets for DRM_TEGRA_SUBMIT_RELOC_SECTOR_LAYOUT. Earlier chips
+ * (Tegra210, Tegra186) have no such bit: there the flag would corrupt the address.
+ */
+bool has_sector_layout() {
+    static const bool result = [] {
+        std::ifstream f("/proc/device-tree/compatible", std::ios::binary);
+        std::string compatible((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        for (auto *soc: { "nvidia,tegra194", "nvidia,tegra234", "nvidia,tegra264" }) {
+            if (compatible.find(soc) != std::string::npos)
+                return true;
+        }
+        return false;
+    }();
+    return result;
+}
+#endif
 
 } // namespace
 
@@ -325,7 +348,8 @@ int Host1xCmdbuf::push_reloc(std::uint32_t offset, const envid::Map *target, std
 
         this->bufs.emplace_back(drm_tegra_submit_buf{
             .mapping                 = static_cast<std::uint32_t>(id),
-            .flags                   = static_cast<std::uint32_t>(reloc_type == EnvideoRelocType_Tiled ? DRM_TEGRA_SUBMIT_RELOC_SECTOR_LAYOUT : 0),
+            .flags                   = static_cast<std::uint32_t>(reloc_type == EnvideoRelocType_Tiled && has_sector_layout() ?
+                                                                  DRM_TEGRA_SUBMIT_RELOC_SECTOR_LAYOUT : 0),
             .reloc = {
                 .target_offset       = target_offset,
                 .gather_offset_words = static_cast<std::uint32_t>(this->num_words() - 1),

@@ -261,7 +261,8 @@ int envideo_map_cache_op(EnvideoMap *map, std::size_t offset, std::size_t len,
         case EnvideoMap_CpuCacheable:
             return map->cache_op(offset, len, flags);
         case EnvideoMap_CpuWriteCombine:
-            envid::util::write_fence(); // fallthrough
+            envid::util::write_fence();
+            [[fallthrough]];
         case EnvideoMap_CpuUncacheable:
         case EnvideoMap_CpuUnmapped:
             return 0;

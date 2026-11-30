@@ -26,7 +26,9 @@
 #if defined(__linux__)
 #include <linux/ioctl.h>
 #include <linux/types.h>
+#ifndef __packed
 #define __packed __attribute__((packed))
+#endif
 #elif defined(__SWITCH__)
 #include <switch.h>
 

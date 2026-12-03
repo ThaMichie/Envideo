@@ -990,6 +990,43 @@ int Map::initialize(void *address, std::size_t size, std::size_t align) {
     return 0;
 }
 
+int Map::import(int fd, std::size_t size) {
+#if defined(__linux__) && defined(CONFIG_TEGRA_DRM)
+    auto &d = *reinterpret_cast<Device *>(this->device);
+
+    // tegra-drm imports dma-bufs of other devices (PRIME) and maps them for the engines
+    // when the map is pinned to a channel; with nvgpu/nvmap there is no such import here
+    if (d.has_nvgpu)
+        return ENVIDEO_RC_SYSTEM(ENOTSUP);
+
+    if (!size) {
+        auto end = ::lseek(fd, 0, SEEK_END);
+        if (end <= 0)
+            return ENVIDEO_RC_SYSTEM(end < 0 ? errno : EINVAL);
+        size = static_cast<std::size_t>(end);
+    }
+
+    this->fd = ::fcntl(fd, F_DUPFD_CLOEXEC, 3);
+    if (this->fd < 0) {
+        this->fd = 0;
+        return ENVIDEO_RC_SYSTEM(errno);
+    }
+
+    auto guard = util::ScopeGuard([this] { this->finalize(); });
+
+    ENVID_CHECK(d.drm_fd_to_handle(this->fd, this->gem));
+
+    this->size    = size;
+    this->own_mem = false;
+
+    guard.cancel();
+    return 0;
+#else
+    (void)fd; (void)size;
+    return ENVIDEO_RC_SYSTEM(ENOTSUP);
+#endif
+}
+
 int Map::finalize() {
     this->unmap_gpu();
     this->unmap_cpu();

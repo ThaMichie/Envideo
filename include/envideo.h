@@ -169,6 +169,9 @@ int envideo_fence_poll(EnvideoDevice *device, EnvideoFence fence, bool *is_done)
 
 int envideo_map_create(EnvideoDevice *device, EnvideoMap **map, size_t size, size_t align, EnvideoMapFlags flags);
 int envideo_map_from_va(EnvideoDevice *device, EnvideoMap **map, void *mem, size_t size, size_t align, EnvideoMapFlags flags);
+/* Wraps a dma-buf (dup()ed, the caller keeps its fd) for the engines, without a CPU mapping.
+ * size 0 takes the dma-buf's size. Only the tegra-drm backend supports it (ENOTSUP otherwise). */
+int envideo_map_from_fd(EnvideoDevice *device, EnvideoMap **map, int fd, size_t size, EnvideoMapFlags flags);
 int envideo_map_destroy(EnvideoMap *map);
 int envideo_map_realloc(EnvideoMap *map, size_t size, size_t align);
 int envideo_map_pin(EnvideoMap *map, EnvideoChannel *channel);

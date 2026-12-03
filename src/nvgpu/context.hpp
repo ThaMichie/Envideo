@@ -40,6 +40,7 @@ class Map final: public envid::Map {
         Map(envid::Device *device, EnvideoMapFlags flags): envid::Map(device, flags) { }
         virtual int initialize(std::size_t size, std::size_t align)                override;
         virtual int initialize(void *address, std::size_t size, std::size_t align) override;
+        virtual int import(int fd, std::size_t size)                               override;
         virtual int finalize()                                                     override;
         virtual int pin(envid::Channel *channel)                                   override;
         virtual int cache_op(std::size_t offset, std::size_t len,

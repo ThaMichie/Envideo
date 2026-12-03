@@ -19,6 +19,7 @@
 
 #pragma once
 
+#include <cerrno>
 #include <cstdint>
 #include <chrono>
 #include <vector>
@@ -131,6 +132,8 @@ class Map {
         virtual    ~Map()                                                          = default;
         virtual int initialize(std::size_t size, std::size_t align)                = 0;
         virtual int initialize(void *address, std::size_t size, std::size_t align) = 0;
+        // Wraps a dma-buf from another device (e.g. a gralloc buffer); the map keeps a dup
+        virtual int import(int fd, std::size_t size) { (void)fd; (void)size; return ENVIDEO_RC_SYSTEM(ENOTSUP); }
         virtual int finalize()                                                     = 0;
         virtual int pin(envid::Channel *channel)                                   = 0;
         virtual int cache_op(std::size_t offset, std::size_t len,

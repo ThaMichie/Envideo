@@ -200,6 +200,40 @@ int envideo_map_from_va(EnvideoDevice *device, EnvideoMap **map, void *mem,
     return 0;
 }
 
+int envideo_map_from_fd(EnvideoDevice *device, EnvideoMap **map, int fd,
+                        std::size_t size, EnvideoMapFlags flags)
+{
+    if (!device || !map || fd < 0) return ENVIDEO_RC_SYSTEM(EINVAL);
+
+    *map = nullptr;
+
+    // The buffer belongs to another device: no CPU mapping through envideo
+    flags = static_cast<EnvideoMapFlags>((flags & ~EnvideoMap_CpuMask) | EnvideoMap_CpuUnmapped);
+
+    envid::Map *m = nullptr;
+    switch (ENVIDEO_PLATFORM_GET_DRIVER(device->platform)) {
+#ifdef CONFIG_NVGPU
+        case EnvideoPlatform_Nvgpu:
+            m = new envid::nvgpu::Map(device, flags);
+            break;
+#endif
+        default:
+            return ENVIDEO_RC_SYSTEM(ENOTSUP);
+    }
+
+    if (!m)
+        return ENVIDEO_RC_SYSTEM(ENOMEM);
+
+    auto guard = envid::util::ScopeGuard([m] { m->finalize(); delete m; });
+
+    ENVID_CHECK(m->import(fd, size));
+
+    *map = reinterpret_cast<EnvideoMap *>(m);
+    guard.cancel();
+
+    return 0;
+}
+
 int envideo_map_destroy(EnvideoMap *map) {
     if (!map) return ENVIDEO_RC_SYSTEM(EINVAL);
     ENVID_SCOPEGUARD([map] { delete map; });

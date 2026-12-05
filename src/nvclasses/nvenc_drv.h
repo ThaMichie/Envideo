@@ -784,29 +784,29 @@ typedef struct
 
 #ifdef NV_NVENC_8_2
 #define NV_NVENC_DRV_MAGIC_VALUE  0xC9B70006
-#elif NV_NVENC_8_0
+#elif defined(NV_NVENC_8_0)
 #define NV_NVENC_DRV_MAGIC_VALUE  0xC8B70006
-#elif NV_NVENC_7_3
+#elif defined(NV_NVENC_7_3)
 #define NV_NVENC_DRV_MAGIC_VALUE  0xC7B70006
-#elif NV_NVENC_7_2
+#elif defined(NV_NVENC_7_2)
 #define NV_NVENC_DRV_MAGIC_VALUE  0xC4B70006
-#elif NV_NVENC_7_0
+#elif defined(NV_NVENC_7_0)
 #define NV_NVENC_DRV_MAGIC_VALUE  0xC5B70006
-#elif NV_NVENC_6_8
+#elif defined(NV_NVENC_6_8)
 #define NV_NVENC_DRV_MAGIC_VALUE  0xB6B70006
-#elif NV_NVENC_6_6
+#elif defined(NV_NVENC_6_6)
 #define NV_NVENC_DRV_MAGIC_VALUE  0xB4B70006
-#elif NV_NVENC_6_4
+#elif defined(NV_NVENC_6_4)
 #define NV_NVENC_DRV_MAGIC_VALUE  0xC3B70006
-#elif NV_NVENC_6_2
+#elif defined(NV_NVENC_6_2)
 #define NV_NVENC_DRV_MAGIC_VALUE  0xC2B70006
-#elif NV_NVENC_6_0
+#elif defined(NV_NVENC_6_0)
 #define NV_NVENC_DRV_MAGIC_VALUE  0xc1b70006
-#elif NV_NVENC_5_0
+#elif defined(NV_NVENC_5_0)
 #define NV_NVENC_DRV_MAGIC_VALUE  0xd0b70006
-#elif NV_NVENC_1_0
+#elif defined(NV_NVENC_1_0)
 #define NV_NVENC_DRV_MAGIC_VALUE  0xc0b70006
-#elif NV_MSENC_2_0
+#elif defined(NV_MSENC_2_0)
 #define NV_MSENC_DRV_MAGIC_VALUE  0xa0b70006
 #else
 #define NV_MSENC_DRV_MAGIC_VALUE  0x90b70006

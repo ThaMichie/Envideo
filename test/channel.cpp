@@ -17,6 +17,8 @@
  * along with Envideo. If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <cerrno>
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -181,3 +183,29 @@ INSTANTIATE_TEST_SUITE_P(AllTimeouts, TimeoutTest,
                          static_cast<std::uint64_t>(INT64_MAX) / 1000 + 1,
                          static_cast<std::uint64_t>(INT_MAX) * 1000 + 1000})
 );
+
+// A fence its syncpoint never reaches (as after a job timeout: the kernel cancels the job and
+// locks the syncpoint): a finite wait ends with EAGAIN, an unbounded one with ETIMEDOUT once the
+// syncpoint has not moved for 15 s, instead of blocking forever.
+TEST_F(JobTest, DeadFence) {
+    EXPECT_EQ(envideo_cmdbuf_begin(cmdbuf, EnvideoEngine_Host), 0);
+    EXPECT_EQ(envideo_cmdbuf_push_value(cmdbuf, NVC76F_NOP, 0), 0);
+    EXPECT_EQ(envideo_cmdbuf_end(cmdbuf), 0);
+
+    EnvideoFence fence;
+    EXPECT_EQ(envideo_channel_submit(chan, cmdbuf, &fence), 0);
+    EXPECT_EQ(envideo_fence_wait(dev, fence, this->timeout), 0);
+
+    // same syncpoint, 1000 increments ahead (the value wraps within its 32 bits)
+    EnvideoFence dead = (fence & ~UINT64_C(0xffffffff)) |
+                        static_cast<std::uint32_t>(static_cast<std::uint32_t>(fence) + 1000);
+
+    EXPECT_EQ(envideo_fence_wait(dev, dead, 2000000), ENVIDEO_RC_SYSTEM(EAGAIN));
+
+    auto start = std::chrono::steady_clock::now();
+    EXPECT_EQ(envideo_fence_wait(dev, dead, UINT64_MAX), ENVIDEO_RC_SYSTEM(ETIMEDOUT));
+    auto secs = std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::steady_clock::now() - start).count();
+    EXPECT_GE(secs, 15);
+    EXPECT_LE(secs, 18);
+}

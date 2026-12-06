@@ -164,6 +164,12 @@ int envideo_device_create(EnvideoDevice **device);
 int envideo_device_destroy(EnvideoDevice *device);
 EnvideoDeviceInfo envideo_device_get_info(EnvideoDevice *device);
 
+/*
+ * Waits until the fence signals or timeout_us expires (UINT64_MAX: no limit).
+ * Returns ENVIDEO_RC_SYSTEM(EAGAIN) when timeout_us expires, and ENVIDEO_RC_SYSTEM(ETIMEDOUT) when
+ * the fence's syncpoint stops advancing for longer than the kernel's job timeout: the job that
+ * should signal it was cancelled or its engine hung, so it will never signal.
+ */
 int envideo_fence_wait(EnvideoDevice *device, EnvideoFence fence, uint64_t timeout_us);
 int envideo_fence_poll(EnvideoDevice *device, EnvideoFence fence, bool *is_done);
 

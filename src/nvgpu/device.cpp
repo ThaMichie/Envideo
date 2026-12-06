@@ -17,6 +17,7 @@
  * along with Envideo. If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -673,19 +674,48 @@ int Device::wait(envid::Fence fence, std::uint64_t timeout_us) {
     };
     ENVID_CHECK_ERRNO(::ioctl(this->nvhost_fd, NVHOST_IOCTL_CTRL_SYNCPT_WAITEX, &args));
 #else
-    std::int64_t t = INT64_MAX;
-    if (timeout_us != UINT64_MAX) {
-        auto now = std::chrono::steady_clock::now();
-        t = std::chrono::duration_cast<std::chrono::nanoseconds>(now.time_since_epoch()).count() +
-            static_cast<std::int64_t>(timeout_us) * 1000;
-    }
+    // Wait in slices and watch the syncpoint. While it advances, the engine is working through
+    // the queue and the wait goes on (up to timeout_us). When it stops advancing for longer than
+    // the kernel's job timeout, the job that should increment it was cancelled or its engine is
+    // hung: then the threshold can never be reached (the kernel locks the syncpoint of a timed-out
+    // job), so return ETIMEDOUT instead of blocking forever. An expired timeout_us gives EAGAIN.
+    using clock = std::chrono::steady_clock;
+    constexpr auto slice = std::chrono::seconds(1);
+    constexpr auto stall_limit = std::chrono::seconds(15); // host1x job timeout is 10 s
 
-    auto args = drm_tegra_syncpoint_wait{
-        .timeout_ns = t,
-        .id         = id,
-        .threshold  = value,
-    };
-    ENVID_CHECK_ERRNO(::ioctl(this->nvhost_fd, DRM_IOCTL_TEGRA_SYNCPOINT_WAIT, &args));
+    auto start = clock::now(), last_progress = start;
+    auto deadline = clock::time_point::max();
+    if (timeout_us <= 1'000'000'000'000ull) // longer than ~11 days: no limit
+        deadline = start + std::chrono::microseconds(timeout_us);
+
+    std::uint32_t last_value = 0;
+    bool have_value = false;
+    while (true) {
+        auto now = clock::now(), until = std::min(deadline, now + slice);
+        auto args = drm_tegra_syncpoint_wait{
+            .timeout_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                              until.time_since_epoch()).count(),
+            .id         = id,
+            .threshold  = value,
+        };
+        if (::ioctl(this->nvhost_fd, DRM_IOCTL_TEGRA_SYNCPOINT_WAIT, &args) == 0)
+            break;
+        if (errno == EINTR)
+            continue;
+        if (errno != EAGAIN)
+            return ENVIDEO_RC_SYSTEM(errno);
+
+        now = clock::now();
+        if (now >= deadline)
+            return ENVIDEO_RC_SYSTEM(EAGAIN);
+        if (!have_value || args.value != last_value) {
+            have_value = true;
+            last_value = args.value;
+            last_progress = now;
+        } else if (now - last_progress >= stall_limit) {
+            return ENVIDEO_RC_SYSTEM(ETIMEDOUT);
+        }
+    }
 #endif
 #elif defined(__SWITCH__)
     auto f = NvFence{

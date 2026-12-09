@@ -266,6 +266,18 @@ int Channel::submit(envid::Cmdbuf *cmdbuf, envid::Fence *fence) {
 #else
         auto &d = *reinterpret_cast<Device *>(this->device);
 
+        // Host1x before Tegra186 has no MLOCKs in mainline, so a channel shared by several
+        // clients (VIC, NVENC, NVDEC: one channel per engine) runs their jobs back to back:
+        // the next client's methods reach the engine while this job still runs, and the
+        // engine never signals either job (two encoders uploading through VIC, Tegra210).
+        // End the job with a wait for its own increment, so that the channel only moves on
+        // once the engine is done with it.
+        if (c->host1x_version_() < 6)
+            c->cmds.emplace_back(drm_tegra_submit_cmd{
+                .type        = DRM_TEGRA_SUBMIT_CMD_WAIT_SYNCPT_RELATIVE,
+                .wait_syncpt = drm_tegra_submit_cmd_wait_syncpt{ this->syncpt, 1 },
+            });
+
         auto args = drm_tegra_channel_submit{
             .context           = this->handle,
             .num_bufs          = static_cast<std::uint32_t>(c->bufs.size()),

@@ -106,6 +106,8 @@ class Host1xCmdbuf final: public Cmdbuf {
         std::vector<drm_tegra_submit_cmd> cmds;
 #endif
 
+        int host1x_version_() const { return this->host1x_version; }
+
     private:
         int host1x_version;
         bool need_setclass;

@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Soong build of averne's envideo (github.com/averne/envideo) for LineageOS, from the
+// tegra-x1-lineage project (lineage/external-envideo). envideo's own build is meson; this
+// mirrors it with the nvgpu backend on mainline TegraDRM (-Dnvgpu=enabled -Dtegra-drm=true),
+// which is what runs on the Tegra X1 with LineageOS's 6.18 kernel.
+
+// envideo's public headers in the layout FFmpeg includes them with
+// (<envideo/envideo.h>, <envideo/classes/...>), as meson installs them
+genrule {
+    name: "libenvideo_api_headers",
+    srcs: [
+        "include/envideo.h",
+        "src/nvclasses/cpuopsys.h",
+        "src/nvclasses/nvtypes.h",
+        "src/nvclasses/nvmisc.h",
+        "src/nvclasses/clc9b0.h",
+        "src/nvclasses/clc9b7.h",
+        "src/nvclasses/cle7d0.h",
+        "src/nvclasses/clb0b6.h",
+        "src/nvclasses/nvdec_drv.h",
+        "src/nvclasses/nvenc_drv.h",
+        "src/nvclasses/nvjpg_drv.h",
+        "src/nvclasses/vic_drv.h",
+    ],
+    out: [
+        "envideo/envideo.h",
+        "envideo/classes/cpuopsys.h",
+        "envideo/classes/nvtypes.h",
+        "envideo/classes/nvmisc.h",
+        "envideo/classes/clc9b0.h",
+        "envideo/classes/clc9b7.h",
+        "envideo/classes/cle7d0.h",
+        "envideo/classes/clb0b6.h",
+        "envideo/classes/nvdec_drv.h",
+        "envideo/classes/nvenc_drv.h",
+        "envideo/classes/nvjpg_drv.h",
+        "envideo/classes/vic_drv.h",
+    ],
+    cmd: "mkdir -p $(genDir)/envideo/classes && for f in $(in); do " +
+        "case $$f in */envideo.h) cp $$f $(genDir)/envideo/ ;; " +
+        "*) cp $$f $(genDir)/envideo/classes/ ;; esac; done",
+}
+
+cc_library_shared {
+    name: "libenvideo",
+    vendor: true,
+    compile_multilib: "64",
+    srcs: [
+        "src/cmdbuf.cpp",
+        "src/constraints.cpp",
+        "src/envideo.cpp",
+        "src/nvgpu/channel.cpp",
+        "src/nvgpu/device.cpp",
+    ],
+    // android/config.h stands in for the one meson generates
+    local_include_dirs: [
+        "android",
+        "include",
+        "src/nvclasses",
+        "src/nvgpu/uapi",
+        "src/nvidia/open-gpu-kernel-modules/src/common/sdk/nvidia/inc",
+    ],
+    generated_headers: ["libenvideo_api_headers"],
+    export_generated_headers: ["libenvideo_api_headers"],
+    c_std: "gnu11",
+    cpp_std: "gnu++20",
+    cflags: [
+        "-O2",
+        "-Wno-unused-parameter",
+        "-Wno-missing-field-initializers",
+    ],
+}
